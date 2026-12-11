@@ -22,12 +22,39 @@ REQUIRED_ENV = {
 WORKDAY_HOURS = 8
 
 
+def is_holiday(date: datetime.date) -> bool:
+    """True if that day is a company holiday for the employee's location.
+
+    Holidays only appear in time_off/requests when they fall inside a
+    request, so they are read from time_off/whos_out instead.
+    """
+    date_str = date.strftime("%Y-%m-%d")
+    try:
+        response = requests.get(
+            f"{BASE_URL}/time_off/whos_out",
+            params={"start": date_str, "end": date_str},
+            auth=(API_KEY, "x"), headers={"Accept": "application/json"},
+            timeout=TIMEOUT,
+        )
+    except requests.exceptions.RequestException:
+        return False
+    if response.status_code != 200:
+        return False
+    return any(
+        entry.get("type") == "holiday"
+        and entry.get("start", "") <= date_str <= entry.get("end", "")
+        for entry in response.json()
+    )
+
+
 def off_hours(date: datetime.date) -> float:
-    """Hours of approved time off on that day (0 to WORKDAY_HOURS).
+    """Hours off on that day (0 to WORKDAY_HOURS): holidays and approved time off.
 
     A weekday listed with 0 inside an approved request is a public holiday
     the request did not deduct, so it counts as a full day off.
     """
+    if is_holiday(date):
+        return WORKDAY_HOURS
     date_str = date.strftime("%Y-%m-%d")
     url = f"{BASE_URL}/time_off/requests"
     params = {

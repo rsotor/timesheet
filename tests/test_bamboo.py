@@ -1,6 +1,6 @@
 import datetime
 from unittest.mock import patch, MagicMock
-from timesheet.bamboo import off_hours, has_entries, clock_day
+from timesheet.bamboo import off_hours, has_entries, clock_day, is_holiday
 
 
 DATE = datetime.date(2026, 4, 10)
@@ -72,6 +72,36 @@ def test_off_hours_zero_empty(mock_get):
 def test_off_hours_zero_on_error(mock_get):
     mock_get.return_value = _mock_response(500)
     assert off_hours(DATE) == 0
+
+
+def _holiday(start, end=None):
+    return {"type": "holiday", "name": "Holiday", "start": start, "end": end or start}
+
+
+@patch("timesheet.bamboo.requests.get")
+def test_is_holiday_true(mock_get):
+    mock_get.return_value = _mock_response(200, [_holiday("2026-04-10")])
+    assert is_holiday(DATE) is True
+
+
+@patch("timesheet.bamboo.requests.get")
+def test_is_holiday_ignores_other_people_time_off(mock_get):
+    mock_get.return_value = _mock_response(200, [
+        {"type": "timeOff", "employeeId": 1, "start": "2026-04-10", "end": "2026-04-10"},
+    ])
+    assert is_holiday(DATE) is False
+
+
+@patch("timesheet.bamboo.requests.get")
+def test_is_holiday_false_on_error(mock_get):
+    mock_get.return_value = _mock_response(500)
+    assert is_holiday(DATE) is False
+
+
+@patch("timesheet.bamboo.requests.get")
+def test_off_hours_holiday_without_request_is_full_day(mock_get):
+    mock_get.side_effect = [_mock_response(200, [_holiday("2026-04-10")])]
+    assert off_hours(DATE) == 8
 
 
 @patch("timesheet.bamboo.requests.get")
